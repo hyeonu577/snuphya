@@ -26,18 +26,25 @@ silent.
   exception, same message), so `main.py` can tell it apart from other errors.
 - A small state file `login_failure.json` (gitignored) records when the current
   failure streak started (`first_failure_at`) and whether `/fail` was already
-  sent for it (`alerted`). A successful login deletes it.
+  sent for it (`alerted`). A successful login or a successful run deletes it.
+  The file is written atomically; malformed contents count as no streak.
 - When a run ends with `LoginError`:
   - streak younger than 60 minutes: send a **success** ping whose body says
     login has been failing for N minutes, and do not send `/fail`;
   - streak 60 minutes or older: send `/fail` as today and mark the streak
     alerted.
-- While the streak is alerted, the login heartbeat does not send success pings,
-  so the check stays down instead of flapping until a login succeeds.
+- Every login sends the heartbeat (not only the day's first), except while the
+  streak is alerted: then it stays quiet, so the check stays down instead of
+  flapping until a login succeeds.
+- If the streak cannot be recorded, the run falls back to `/fail`.
 - A `first_failure_at` from a previous calendar day starts a new streak; the Pi
   is off overnight and that gap must not count toward the hour.
-- Every other error still sends `/fail` immediately. The existing
-  `SNU server error` handling is unchanged.
+- Every other error, including a failure to save cookies after a successful
+  login, still sends `/fail` immediately. The `SNU server error` handling is
+  unchanged, except that it skips its success ping while the streak is
+  alerted.
+- `/fail` is decided at the end of a run, so it arrives up to one run (about
+  25 minutes) after the 60-minute mark.
 
 ## Approaches considered
 

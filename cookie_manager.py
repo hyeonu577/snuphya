@@ -6,6 +6,7 @@ from contextlib import nullcontext
 import requests
 
 import healthcheck
+import login_failure
 import scraper
 import snulogin
 from config import BASE_URL, COOKIE_FILE, MAX_DRIVER_RETRIES
@@ -15,6 +16,10 @@ logger = logging.getLogger('snuphya')
 
 class SessionExpiredError(Exception):
     pass
+
+
+class LoginError(Exception):
+    """Login gave up after MAX_DRIVER_RETRIES attempts."""
 
 
 def save_cookies(cookies):
@@ -56,8 +61,9 @@ def is_first_login_of_day():
 
 def login_and_get_cookies():
     # The day's first login needs a fresh 2FA round trip and can outrun the
-    # healthcheck grace period, so keep the check up while it runs.
-    if is_first_login_of_day():
+    # healthcheck grace period, so keep the check up while it runs. Once a
+    # login outage has been alerted, stay quiet so the check does not flap.
+    if is_first_login_of_day() and not login_failure.is_alerted(datetime.datetime.now()):
         logger.info('first login of the day, sending healthcheck heartbeat while logging in')
         heartbeat = healthcheck.heartbeat('first login of the day in progress')
     else:
@@ -73,14 +79,15 @@ def login_and_get_cookies():
                 cookies = {cookie['name']: cookie['value'] for cookie in cookies}
                 driver.quit()
                 save_cookies(cookies)
+                login_failure.clear()
                 return cookies
-            except Exception:
+            except Exception as e:
                 try:
                     driver.quit()
                 except Exception:
                     pass
                 if i == MAX_DRIVER_RETRIES:
-                    raise
+                    raise LoginError(str(e)) from e
                 continue
 
     raise RuntimeError('login retries exhausted')

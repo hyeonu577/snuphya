@@ -48,49 +48,44 @@ def load_cookies():
     return data.get('cookies') or None
 
 
-def is_first_login_of_day():
-    data = _read_cookie_file()
-    if data is None:
-        return True
-    try:
-        saved_at = datetime.datetime.fromisoformat(data['saved_at'])
-    except (KeyError, TypeError, ValueError):
-        return True
-    return saved_at.date() != datetime.date.today()
+def _login_with_retries():
+    for i in range(1, MAX_DRIVER_RETRIES + 1):
+        try:
+            driver = scraper.get_driver()
+            driver.get(url=f'{BASE_URL}/intranet/')
+            snulogin.snu_login(driver)
+            cookies = driver.get_cookies()
+            cookies = {cookie['name']: cookie['value'] for cookie in cookies}
+            driver.quit()
+            return cookies
+        except Exception as e:
+            try:
+                driver.quit()
+            except Exception:
+                pass
+            if i == MAX_DRIVER_RETRIES:
+                raise LoginError(str(e)) from e
+
+    raise RuntimeError('login retries exhausted')
 
 
 def login_and_get_cookies():
-    # The day's first login needs a fresh 2FA round trip and can outrun the
-    # healthcheck grace period, so keep the check up while it runs. Once a
-    # login outage has been alerted, stay quiet so the check does not flap.
-    if is_first_login_of_day() and not login_failure.is_alerted(datetime.datetime.now()):
-        logger.info('first login of the day, sending healthcheck heartbeat while logging in')
-        heartbeat = healthcheck.heartbeat('first login of the day in progress')
-    else:
+    # A login, above all the day's first with its fresh 2FA round trip, can
+    # outrun the healthcheck grace period, so keep the check up while it runs.
+    # Once a login outage has been alerted, stay quiet so the check does not flap.
+    if login_failure.is_alerted(datetime.datetime.now()):
         heartbeat = nullcontext()
+    else:
+        logger.info('logging in, sending healthcheck heartbeat meanwhile')
+        heartbeat = healthcheck.heartbeat('login in progress')
 
     with heartbeat:
-        for i in range(1, MAX_DRIVER_RETRIES + 1):
-            try:
-                driver = scraper.get_driver()
-                driver.get(url=f'{BASE_URL}/intranet/')
-                snulogin.snu_login(driver)
-                cookies = driver.get_cookies()
-                cookies = {cookie['name']: cookie['value'] for cookie in cookies}
-                driver.quit()
-                save_cookies(cookies)
-                login_failure.clear()
-                return cookies
-            except Exception as e:
-                try:
-                    driver.quit()
-                except Exception:
-                    pass
-                if i == MAX_DRIVER_RETRIES:
-                    raise LoginError(str(e)) from e
-                continue
-
-    raise RuntimeError('login retries exhausted')
+        cookies = _login_with_retries()
+    # Outside the retry loop: a failure here is not a login failure and must
+    # not get the login grace period.
+    save_cookies(cookies)
+    login_failure.clear()
+    return cookies
 
 
 def get_cookies():

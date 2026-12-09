@@ -184,18 +184,35 @@ def check_processing_batch(new_batch_):
     return new_left_batch
 
 
+def report_success():
+    # A run that got this far could log in, so any login failure streak is over.
+    login_failure.clear()
+    healthcheck.ping_success("\n".join(log_collector.flush_lines()))
+
+
 def report_failure(e, run_started_at):
+    now = datetime.datetime.now()
+    if 'SNU server error' in str(e):
+        logger.error('SNU server error occurred, skipping email notification')
+        # A success ping would bring an alerted login outage back up.
+        if not login_failure.is_alerted(now):
+            healthcheck.ping_success("\n".join(log_collector.flush_lines()))
+        return
     # 2FA logins often fail for a while before going through; only alert once
     # login has been failing for LOGIN_FAILURE_ALERT_MINUTES.
     if isinstance(e, cookie_manager.LoginError):
-        status = login_failure.record_failure(run_started_at, datetime.datetime.now())
-        if not status.alert:
-            note = f'login failing for {status.minutes} min, alerting at {LOGIN_FAILURE_ALERT_MINUTES} min'
-            logger.warning(note)
-            log_payload = "\n".join(log_collector.flush_lines())
-            healthcheck.ping_success(f'{note}\n\n{e}\n\n{log_payload}')
-            return
-    error_message = f'에러 발생함\n{datetime.datetime.now()}\n\n{e}\n\n{traceback.format_exc()}'
+        try:
+            status = login_failure.record_failure(run_started_at, now)
+        except Exception as streak_error:
+            logger.warning(f'could not record login failure streak, alerting now: {streak_error}')
+        else:
+            if not status.alert:
+                note = f'login failing for {status.minutes} min, alerting at {LOGIN_FAILURE_ALERT_MINUTES} min'
+                log_payload = "\n".join(log_collector.flush_lines())
+                logger.warning(note)
+                healthcheck.ping_success(f'{note}\n\n{e}\n\n{log_payload}')
+                return
+    error_message = f'에러 발생함\n{now}\n\n{e}\n\n{"".join(traceback.format_exception(e))}'
     healthcheck.ping_fail(error_message)
 
 
@@ -236,14 +253,9 @@ if __name__ == '__main__':
         else:
             logger.info('some batches left but terminating')
 
-        log_payload = "\n".join(log_collector.flush_lines())
-        healthcheck.ping_success(log_payload)
+        report_success()
 
     except Exception as e:
+        report_failure(e, run_started_at)
         if 'SNU server error' in str(e):
-            logger.error('SNU server error occurred, skipping email notification')
-            log_payload = "\n".join(log_collector.flush_lines())
-            healthcheck.ping_success(log_payload)
             raise
-        else:
-            report_failure(e, run_started_at)

@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 import tempfile
 import unittest
@@ -22,6 +23,10 @@ class LoginFailureTest(unittest.TestCase):
         patcher = mock.patch('login_failure.LOGIN_FAILURE_FILE', self.path)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def write_state(self, data):
+        with open(self.path, 'w', encoding='utf-8') as f:
+            json.dump(data, f)
 
     def test_first_failure_starts_streak(self):
         self.assertEqual(login_failure.record_failure(T, T + minutes(13)), FailureStatus(13, False))
@@ -65,6 +70,34 @@ class LoginFailureTest(unittest.TestCase):
         login_failure.clear()
         self.assertIs(login_failure.is_alerted(T + minutes(61)), False)
         login_failure.clear()
+
+    def test_same_day_streak_before_alert_is_not_alerted(self):
+        login_failure.record_failure(T, T + minutes(13))
+        self.assertIs(login_failure.is_alerted(T + minutes(14)), False)
+
+    def test_timezone_aware_timestamp_is_no_streak(self):
+        self.write_state({'first_failure_at': '2026-12-09T09:00:00+09:00', 'alerted': False})
+        self.assertIs(login_failure.is_alerted(T), False)
+        self.assertEqual(login_failure.record_failure(T, T + minutes(1)), FailureStatus(1, False))
+
+    def test_non_bool_alerted_is_no_streak(self):
+        self.write_state({'first_failure_at': (T - minutes(1)).isoformat(), 'alerted': 'false'})
+        self.assertIs(login_failure.is_alerted(T), False)
+        self.assertEqual(login_failure.record_failure(T, T + minutes(1)), FailureStatus(1, False))
+
+    def test_failed_write_keeps_previous_streak(self):
+        login_failure.record_failure(T, T + minutes(13))
+        with mock.patch('login_failure.json.dump', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                login_failure.record_failure(T + minutes(28), T + minutes(40))
+        self.assertEqual(login_failure.record_failure(T + minutes(44), T + minutes(59)), FailureStatus(59, False))
+        self.assertEqual(os.listdir(os.path.dirname(self.path)), ['login_failure.json'])
+
+    def test_clear_ignores_os_errors(self):
+        login_failure.record_failure(T, T + minutes(1))
+        with mock.patch('login_failure.os.remove', side_effect=PermissionError('denied')):
+            with self.assertLogs('snuphya', level='WARNING'):
+                login_failure.clear()
 
 
 if __name__ == '__main__':

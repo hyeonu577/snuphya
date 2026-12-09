@@ -8,4 +8,4 @@ image
 *.log
 *.sh
 cookies.json
-login_failure.json
+login_failure.json*

@@ -12,6 +12,7 @@ config.py          Paths, constants, Claude client
 cookie_manager.py  Cookie-based session login and persistence
 db.py              SQLite (checked items, click counts, batch list)
 healthcheck.py     Healthcheck pings and the login heartbeat
+login_failure.py   Login failure streak for healthcheck alerting
 scraper.py         HTTP scraping, file/image download, JSON I/O
 batch.py           Claude Message Batches API lifecycle
 notifier.py        Email, LINE, Todoist, urgency analysis

@@ -11,12 +11,14 @@ import batch
 import cookie_manager
 import db
 import healthcheck
+import login_failure
 import notifier
 import scraper
 from config import (
     ANNOUNCEMENT_FOLDER,
     ANNOUNCEMENT_URLS,
     CURRENT_PATH,
+    LOGIN_FAILURE_ALERT_MINUTES,
     ensure_directories,
 )
 
@@ -182,6 +184,21 @@ def check_processing_batch(new_batch_):
     return new_left_batch
 
 
+def report_failure(e, run_started_at):
+    # 2FA logins often fail for a while before going through; only alert once
+    # login has been failing for LOGIN_FAILURE_ALERT_MINUTES.
+    if isinstance(e, cookie_manager.LoginError):
+        status = login_failure.record_failure(run_started_at, datetime.datetime.now())
+        if not status.alert:
+            note = f'login failing for {status.minutes} min, alerting at {LOGIN_FAILURE_ALERT_MINUTES} min'
+            logger.warning(note)
+            log_payload = "\n".join(log_collector.flush_lines())
+            healthcheck.ping_success(f'{note}\n\n{e}\n\n{log_payload}')
+            return
+    error_message = f'에러 발생함\n{datetime.datetime.now()}\n\n{e}\n\n{traceback.format_exc()}'
+    healthcheck.ping_fail(error_message)
+
+
 if __name__ == '__main__':
     # lock_file must remain open for the process lifetime to hold the flock
     lock_file = open(f'{CURRENT_PATH}.snuphya.lock', 'w')
@@ -194,6 +211,7 @@ if __name__ == '__main__':
     ensure_directories()
     db.init_db()
     try:
+        run_started_at = datetime.datetime.now()
         log_collector.flush_lines()
         healthcheck.ping_start("SNUPHYA announcement checker started")
 
@@ -228,5 +246,4 @@ if __name__ == '__main__':
             healthcheck.ping_success(log_payload)
             raise
         else:
-            error_message = f'에러 발생함\n{datetime.datetime.now()}\n\n{e}\n\n{traceback.format_exc()}'
-            healthcheck.ping_fail(error_message)
+            report_failure(e, run_started_at)

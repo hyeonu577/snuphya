@@ -7,12 +7,12 @@ from todoist_api_python.api import TodoistAPI
 from true_email import true_email
 from true_line import true_line
 
-from config import HAIKU_MODEL, get_anthropic_client
+from config import OPUS_MODEL, get_anthropic_client
 from models import AnnouncementCheck
 
 logger = logging.getLogger('snuphya')
 
-# Haiku 5.5 thinks by default, and thinking counts toward max_tokens
+# Opus 5.5 always thinks, and thinking counts toward max_tokens
 URGENCY_MAX_TOKENS = 8000
 
 
@@ -69,8 +69,8 @@ def analyze_announcement_if_urgent(announcement_subject, announcement_content):
         f"<제목>\n{announcement_subject}\n</제목>\n\n"
         f"<내용>\n{announcement_content}\n</내용>"
     )
-    response = get_anthropic_client().messages.create(
-        model=HAIKU_MODEL,
+    response = get_anthropic_client().beta.messages.create(
+        model=OPUS_MODEL,
         max_tokens=URGENCY_MAX_TOKENS,
         system=system_instruction,
         messages=[{"role": "user", "content": user_input}],
@@ -78,6 +78,9 @@ def analyze_announcement_if_urgent(announcement_subject, announcement_content):
             "effort": "medium",
             "format": {"type": "json_schema", "schema": transform_schema(AnnouncementCheck)},
         },
+        # a safety refusal reruns the request on a fallback model instead of failing the run
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",
         timeout=60.0,
     )
     # a refusal or max_tokens stop leaves partial JSON, so check before validating

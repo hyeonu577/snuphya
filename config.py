@@ -31,6 +31,7 @@ LOOP_SLEEP_SECONDS = 180
 LOGIN_FAILURE_ALERT_MINUTES = 60
 
 HAIKU_MODEL = 'claude-haiku-5-5'
+OPUS_MODEL = 'claude-opus-5-5'
 
 
 def ensure_directories():

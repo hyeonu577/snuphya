@@ -62,8 +62,8 @@ def analyze_announcement_if_urgent(announcement_subject, announcement_content):
     system_instruction = (
         "당신은 공지사항을 분석하는 행정 보조 AI입니다. "
         "주어진 제목과 내용을 바탕으로 다음 두 가지를 판단하여 구조화된 데이터로 반환하세요.\n"
-        "1. 인원 제한 여부 (선착순, 00명, 조기 마감 등)\n"
-        "2. 인건비/수당 지급 여부 (참가비, 수당, 인건비, 급여 제공 등)"
+        "1. 조교 또는 감독관 모집 여부 (TA, 교육조교, 연구조교, 시험 감독관 모집 등)\n"
+        "2. 장학금 관련 여부 (장학생 모집·선발, 장학금 신청 안내 등)"
     )
     user_input = (
         f"<제목>\n{announcement_subject}\n</제목>\n\n"
@@ -121,6 +121,15 @@ def finalize_processing_batch(new_left_batch, get_batch_announcements):
     true_email.self_email(subject, body)
 
 
+def importance_label(analysis_result):
+    # TA/proctor recruitment outranks scholarships; None means not an important announcement
+    if analysis_result.is_ta_or_proctor_recruitment:
+        return '조교/감독관 모집'
+    if analysis_result.is_scholarship:
+        return '장학금'
+    return None
+
+
 def check_if_urgent(announcement_list):
     if not announcement_list:
         logger.info('no to-be-checked announcement')
@@ -130,13 +139,14 @@ def check_if_urgent(announcement_list):
             continue
         analysis_result = analyze_announcement_if_urgent(
             announcement['title'], announcement['body'])
-        if not analysis_result.has_compensation:
+        label = importance_label(analysis_result)
+        if label is None:
             continue
 
         subject = '[물천인트라넷][중요] ' + announcement['title']
+        analysis_text = f'분류: {label}\n판단 근거: {analysis_result.reasoning}'
         body = (f'{announcement["body"]}\n\n\n'
-                f'인원 제한: {analysis_result.has_participant_limit}\n\n'
-                f'판단 근거: {analysis_result.reasoning}\n\n'
+                f'{analysis_text}\n\n'
                 f'확인 시간: {announcement["check_time"]}\n'
                 f'조회수: {announcement["view_count"]}\n'
                 f'링크: {announcement["link"]}\n')
@@ -145,18 +155,12 @@ def check_if_urgent(announcement_list):
 
         send_announcement_email(subject, body, announcement)
 
-        if analysis_result.has_participant_limit:
-            line_body = (f'{subject}\n\n인원 제한: {analysis_result.has_participant_limit}\n'
-                         f'판단 근거: {analysis_result.reasoning}')
-            true_line.send_text(line_body)
-            add_todolist(
-                announcement['title'],
-                f'인원 제한: {analysis_result.has_participant_limit}\n판단 근거: {analysis_result.reasoning}',
-                due_date='in 5 minutes', priority=4)
+        if analysis_result.is_ta_or_proctor_recruitment:
+            true_line.send_text(f'{subject}\n\n{analysis_text}')
+            add_todolist(announcement['title'], analysis_text,
+                         due_date='in 5 minutes', priority=4)
         else:
-            add_todolist(
-                announcement['title'],
-                f'인원 제한: {analysis_result.has_participant_limit}\n판단 근거: {analysis_result.reasoning}',
-                due_date='today', priority=2)
+            add_todolist(announcement['title'], analysis_text,
+                         due_date='today', priority=2)
 
         yield announcement

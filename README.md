@@ -22,7 +22,7 @@ models.py          Pydantic model (AnnouncementCheck)
 ## Workflow
 
 1. **Scrape** - Fetches graduate/undergraduate announcements from the intranet
-2. **Urgency check** - Uses Claude to flag TA/proctor recruitment (most important: email, LINE, Todoist due in 5 min) and scholarships (next: email, Todoist due today)
+2. **Urgency check** - Uses Claude to flag TA/proctor recruitment (most important: email, LINE, Todoist due in 5 min) and scholarships (next: email, Todoist due today); these are summarized right away instead of in the batch
 3. **Batch summarize** - Submits announcements to the Claude Message Batches API for summarization
 4. **Process results** - Sends summary emails and creates Todoist tasks
 

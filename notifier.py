@@ -7,6 +7,7 @@ from todoist_api_python.api import TodoistAPI
 from true_email import true_email
 from true_line import true_line
 
+import batch
 from config import OPUS_MODEL, get_anthropic_client
 from models import AnnouncementCheck
 
@@ -148,7 +149,10 @@ def check_if_urgent(announcement_list):
 
         subject = '[물천인트라넷][중요] ' + announcement['title']
         analysis_text = f'분류: {label}\n판단 근거: {analysis_result.reasoning}'
-        body = (f'{announcement["body"]}\n\n\n'
+        # handled announcements never reach the batch, so the summary is made here
+        summary = batch.summarize_now(announcement)
+        summary_and_analysis = f'{summary}\n\n{analysis_text}'
+        body = (f'{summary}\n\n{announcement["body"]}\n\n\n'
                 f'{analysis_text}\n\n'
                 f'확인 시간: {announcement["check_time"]}\n'
                 f'조회수: {announcement["view_count"]}\n'
@@ -159,11 +163,11 @@ def check_if_urgent(announcement_list):
         send_announcement_email(subject, body, announcement)
 
         if analysis_result.is_ta_or_proctor_recruitment:
-            true_line.send_text(f'{subject}\n\n{analysis_text}')
-            add_todolist(announcement['title'], analysis_text,
+            true_line.send_text(f'{subject}\n\n{summary_and_analysis}')
+            add_todolist(announcement['title'], summary_and_analysis,
                          due_date='in 5 minutes', priority=4)
         else:
-            add_todolist(announcement['title'], analysis_text,
+            add_todolist(announcement['title'], summary_and_analysis,
                          due_date='today', priority=2)
 
         yield announcement

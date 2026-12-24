@@ -30,6 +30,7 @@ class CheckIfUrgentTest(unittest.TestCase):
         self.mocks = {}
         for name, target in [
             ('analyze', 'notifier.analyze_announcement_if_urgent'),
+            ('summarize', 'batch.summarize_now'),
             ('email', 'notifier.send_announcement_email'),
             ('line', 'notifier.true_line.send_text'),
             ('todo', 'notifier.add_todolist'),
@@ -37,6 +38,7 @@ class CheckIfUrgentTest(unittest.TestCase):
             patcher = mock.patch(target)
             self.mocks[name] = patcher.start()
             self.addCleanup(patcher.stop)
+        self.mocks['summarize'].return_value = '1. 요약문'
 
     def run_check(self, result, announcement=None):
         announcement = announcement or make_announcement()
@@ -71,9 +73,23 @@ class CheckIfUrgentTest(unittest.TestCase):
         self.mocks['line'].assert_called_once()
         self.assertEqual(self.mocks['todo'].call_args.kwargs['priority'], 4)
 
+    def test_recruitment_alerts_carry_the_summary(self):
+        announcement = make_announcement('TA 모집')
+        self.run_check(make_result(recruitment=True), announcement)
+        self.mocks['summarize'].assert_called_once_with(announcement)
+        self.assertTrue(self.mocks['email'].call_args.args[1].startswith('1. 요약문\n\n본문'))
+        self.assertIn('1. 요약문', self.mocks['line'].call_args.args[0])
+        self.assertTrue(self.mocks['todo'].call_args.args[1].startswith('1. 요약문\n\n'))
+
+    def test_scholarship_alerts_carry_the_summary(self):
+        self.run_check(make_result(scholarship=True), make_announcement('장학생 선발'))
+        self.assertTrue(self.mocks['email'].call_args.args[1].startswith('1. 요약문\n\n본문'))
+        self.assertTrue(self.mocks['todo'].call_args.args[1].startswith('1. 요약문\n\n'))
+
     def test_other_announcement_is_left_for_summary(self):
         handled = self.run_check(make_result())
         self.assertEqual(handled, [])
+        self.mocks['summarize'].assert_not_called()
         self.mocks['email'].assert_not_called()
         self.mocks['line'].assert_not_called()
         self.mocks['todo'].assert_not_called()

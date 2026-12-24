@@ -11,6 +11,7 @@ logger = logging.getLogger('snuphya')
 
 # Haiku 5.5 thinks by default, and thinking counts toward max_tokens
 SUMMARY_MAX_TOKENS = 8000
+SUMMARY_ERROR_TEXT = '요약 중 오류 발생'
 # The Claude API rejects the whole request for an image over 10 MB of base64 or 8000 px a side,
 # or over 3000 px a side once the request carries more than 20 images
 MAX_IMAGE_BASE64_LENGTH = 10 * 1024 * 1024
@@ -152,6 +153,22 @@ def describe_failure(result):
     return result.type  # canceled or expired
 
 
+def summarize_now(announcement):
+    # same request as the batch, but answered right away for announcements that can't wait for one;
+    # a failed summary must not hold back the alert, so it never raises on an API failure
+    params = generate_batch_request(announcement)['params']
+    try:
+        message = get_anthropic_client().messages.create(**params, timeout=60.0)
+    except anthropic.APIError as e:
+        logger.error(f'{announcement["title"]} 요약 오류: {e}')
+        return SUMMARY_ERROR_TEXT
+    summary = extract_summary_text(message)
+    if summary is None:
+        logger.error(f'{announcement["title"]} 요약 오류: stop_reason={message.stop_reason}')
+        return SUMMARY_ERROR_TEXT
+    return summary
+
+
 def get_batch_result(batch_id):
     if not batch_id.startswith('msgbatch_'):
         # OpenAI batch left over from before the switch to Claude
@@ -187,6 +204,6 @@ def convert_batch_result_into_readable_form(batch_result):
             summary = extract_summary_text(each.result.message)
         if summary is None:
             logger.error(f'{each.custom_id} 요약 오류: {describe_failure(each.result)}')
-            summary = '요약 중 오류 발생'
+            summary = SUMMARY_ERROR_TEXT
         results.append((each.custom_id, summary))
     return results
